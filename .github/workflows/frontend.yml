@@ -1,0 +1,57 @@
+name: CI front
+
+on:
+  push:
+    branches: [main]
+    paths: ["frontend/**", ".github/workflows/frontend.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["frontend/**", ".github/workflows/frontend.yml"]
+
+defaults:
+  run:
+    working-directory: frontend
+
+jobs:
+  build-e-testes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Checar tipos
+        run: npm run typecheck
+
+      - name: Rodar testes
+        run: npm test
+
+      - name: Build de produção
+        run: npm run build
+
+  imagem-docker:
+    runs-on: ubuntu-latest
+    needs: build-e-testes
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Build da imagem Docker
+        run: docker build -t quimiport-frontend:${{ github.sha }} .
+
+      - name: Teste de fumaça da imagem
+        run: |
+          docker run -d --name front -p 8080:80 -e API_UPSTREAM=http://127.0.0.1:3000 quimiport-frontend:${{ github.sha }}
+          for i in $(seq 1 10); do curl -fs http://localhost:8080/ > /dev/null && break; sleep 1; done
+          curl -fs http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fs http://localhost:8080/cargas/qualquer-id | grep -q '<div id="root">'
+          docker rm -f front
