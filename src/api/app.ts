@@ -115,13 +115,15 @@ export function createApp({
     autenticarUsuario: new AutenticarUsuario(usuarioRepository, senhaHasher, tokenService),
   };
 
-  // Middleware que exige token válido. Ainda não está aplicado em nenhuma rota:
-  // a proteção (passar `autenticar` + autorizar(...perfis) para os routers) é a
-  // próxima etapa. Ver middlewares/autenticacao.ts.
-  const autenticar = criarAutenticar(tokenService, usuarioRepository);
-  void autenticar;
-  const rotasDeUsuario = (perfil: Perfil, caminho: string, permitirCadastro: boolean) =>
-    usuarioRoutes(new UsuarioController(perfil, caminho, casosDeUsoUsuario), { permitirCadastro });
+   // Middleware que exige token válido; as rotas protegem-se com autenticar + autorizar(...perfis).
+   const autenticar = criarAutenticar(tokenService, usuarioRepository);
+
+   const rotasDeUsuario = (perfil: Perfil, caminho: string, permitirCadastro: boolean) =>
+     usuarioRoutes(new UsuarioController(perfil, caminho, casosDeUsoUsuario), {
+       perfil,
+       permitirCadastro,
+       autenticar,
+     });
 
   const app = express();
   app.disable("x-powered-by");

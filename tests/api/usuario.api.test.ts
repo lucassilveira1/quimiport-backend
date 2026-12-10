@@ -1,9 +1,16 @@
 // Testes HTTP das rotas de usuários: /administradores, /operadores e /despachantes.
+import express, { Express } from "express";
 import request from "supertest";
 import bcrypt from "bcryptjs";
 import { Usuario } from "../../src/domain/entities/Usuario";
 import { Perfil } from "../../src/domain/enums/Perfil";
-import { UsuarioRepositoryEmMemoria, criarAppDeTeste, senhaHasherDeTeste } from "./helpers";
+import {
+  UsuarioRepositoryEmMemoria,
+  criarAppDeTeste,
+  senhaHasherDeTeste,
+  tokenServiceDeTeste,
+} from "./helpers";
+
 
 const ID_INEXISTENTE = "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f";
 
@@ -14,9 +21,32 @@ const novoUsuario = (login = "ana.souza") => ({
   senha: "senhaSegura123",
 });
 
+function comAdministrador(app: Express, repo: UsuarioRepositoryEmMemoria): Express {
+  const wrapper = express();
+  wrapper.use(async (req, _res, next) => {
+    try {
+      let admin = [...repo.usuarios.values()].find((u) => u.perfil === Perfil.ADMINISTRADOR);
+      if (!admin) admin = await cadastrarDireto(repo, Perfil.ADMINISTRADOR, "admin.auto");
+      const { token } = tokenServiceDeTeste.gerar({
+        id: admin.id,
+        perfil: admin.perfil,
+        login: admin.login,
+        nome: admin.nome,
+      });
+      req.headers.authorization = `Bearer ${token}`;
+      next();
+    } catch (erro) {
+      next(erro);
+    }
+  });
+  wrapper.use(app);
+  return wrapper;
+}
+
 function criarAmbiente() {
   const usuarioRepository = new UsuarioRepositoryEmMemoria();
-  return { app: criarAppDeTeste({ usuarioRepository }), usuarioRepository };
+  const app = comAdministrador(criarAppDeTeste({ usuarioRepository }), usuarioRepository);
+  return { app, usuarioRepository };
 }
 
 /** Grava um usuário direto no repositório (ex.: administradores, que não têm POST). */
