@@ -588,6 +588,81 @@ O workflow `.github/workflows/ci.yml` roda a cada push e pull request na `main`:
 
 Não há deploy nesta fase.
 
+## Autenticação e autorização
+
+A API usa JWT. Existem três perfis: `administrador`, `operador` e `despachante`.
+
+### Login
+
+Cada perfil tem a sua rota de login, que recebe `login` e `senha`:
+
+- `POST /administradores/autenticacao`
+- `POST /operadores/autenticacao`
+- `POST /despachantes/autenticacao`
+
+```json
+{ "login": "ana.souza", "senha": "senhaSegura123" }
+```
+
+Resposta (200):
+
+```json
+{
+  "dados": {
+    "token": "eyJhbGciOi...",
+    "tipo": "Bearer",
+    "expiraEm": 28800,
+    "usuario": { "id": "...", "login": "ana.souza", "perfil": "operador" }
+  }
+}
+```
+
+O token tem validade de 8 horas (`expiraEm`, em segundos) e carrega `id`, `perfil`, `login` e `nome`. Um usuário só entra pela rota do seu próprio perfil. Login ou senha errados devolvem sempre a mesma resposta (401 `CREDENCIAIS_INVALIDAS`).
+
+### Usando o token
+
+Nas rotas protegidas, envie o header:
+
+```
+Authorization: Bearer <token>
+```
+
+### Erros
+
+| Status | Código | Quando |
+|---|---|---|
+| 401 | `NAO_AUTENTICADO` | Sem token, ou header fora do formato `Bearer <token>` |
+| 401 | `TOKEN_INVALIDO` | Assinatura inválida, ou usuário excluído / perfil alterado depois do login |
+| 401 | `TOKEN_EXPIRADO` | Token vencido |
+| 403 | `ACESSO_NEGADO` | Autenticado, mas o perfil não tem permissão para a operação |
+
+### Quem pode o quê (rotas de usuário)
+
+| Rota | Perfis permitidos |
+|---|---|
+| `POST /{perfil}/autenticacao` | Pública |
+| `POST /operadores` | administrador |
+| `POST /despachantes` | administrador, operador |
+| `GET`, `PUT`, `DELETE` em `/administradores`, `/operadores` e `/despachantes` | administrador |
+
+> As rotas de produtos, cargas e demais cadastros ainda não exigem autenticação.
+> TODO: definir com o grupo os perfis de cada uma e proteger com `autenticar` + `autorizar(...)`.
+
+### Middlewares
+
+Ficam em `src/api/middlewares/autenticacao.ts`:
+
+- `autenticar`: valida o token e confere no banco se o usuário ainda existe.
+- `autorizar(...perfis)`: usado depois do `autenticar`; responde 403 se o perfil não estiver na lista.
+
+```ts
+router.get("/", autenticar, autorizar(Perfil.ADMINISTRADOR), controller.listar);
+```
+
+### Variáveis de ambiente
+
+`JWT_SECRET` é o segredo usado para assinar os tokens. Use um valor longo e aleatório fora do ambiente de desenvolvimento.
+
 ## Integrantes do grupo
 
 - Paula — domínio e regras de negócio
