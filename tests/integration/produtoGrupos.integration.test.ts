@@ -8,6 +8,9 @@ import { CargaRepositoryImpl } from "../../src/infra/repositories/CargaRepositor
 import { ClasseRiscoRepositoryImpl } from "../../src/infra/repositories/ClasseRiscoRepositoryImpl";
 import { GrupoCompatibilidadeRepositoryImpl } from "../../src/infra/repositories/GrupoCompatibilidadeRepositoryImpl";
 import { ResponsavelTecnicoRepositoryImpl } from "../../src/infra/repositories/ResponsavelTecnicoRepositoryImpl";
+import { UsuarioRepositoryImpl } from "../../src/infra/repositories/UsuarioRepositoryImpl";
+import { BcryptSenhaHasher } from "../../src/infra/security/BcryptSenhaHasher";
+import { JwtTokenService } from "../../src/infra/security/JwtTokenService";
 import { db } from "../../src/infra/database";
 import {
   classeRisco,
@@ -27,6 +30,9 @@ const app = createApp({
   classeRiscoRepository: new ClasseRiscoRepositoryImpl(),
   grupoCompatibilidadeRepository: new GrupoCompatibilidadeRepositoryImpl(),
   responsavelTecnicoRepository: new ResponsavelTecnicoRepositoryImpl(),
+  usuarioRepository: new UsuarioRepositoryImpl(),
+  senhaHasher: new BcryptSenhaHasher(4),
+  tokenService: new JwtTokenService("segredo-de-teste"),
 });
 
 const produtosCriados: string[] = [];

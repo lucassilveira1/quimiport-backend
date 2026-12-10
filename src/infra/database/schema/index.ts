@@ -6,3 +6,4 @@ export * from "./produtoQuimico.js";
 export * from "./responsavelTecnico.js";
 export * from "./grupoCompatibilidade.js";
 export * from "./produtoGrupoCompatibilidade.js";
+export * from "./usuario.js";

@@ -83,7 +83,7 @@ docker compose up --build
 O compose sobe dois serviços: `api` (porta 3000) e `db` (PostgreSQL, porta 5432).
 A API só inicia depois que o healthcheck do banco passa. Ao iniciar, o container da API
 aplica as migrations pendentes (criam as tabelas e cadastram as 9 classes de risco da ONU
-e os 4 grupos de compatibilidade)
+e os 4 grupos de compatibilidade), roda o seed do primeiro administrador
 e só então sobe o servidor. Migrations já aplicadas não rodam de novo.
 
 Teste se a API está no ar:
@@ -105,8 +105,23 @@ cp .env.example .env
 npm install
 docker compose up -d db
 npm run db:migrate
+npm run db:seed      # cria o primeiro administrador
 npm run dev
 ```
+
+### Primeiro administrador (seed)
+
+Não existe rota de cadastro de administradores, então o primeiro é criado pelo script
+`src/infra/database/seedAdmin.ts` (`npm run db:seed`). No Docker ele roda sozinho no start
+do container, depois das migrations.
+
+- Usa as variáveis `ADMIN_NOME`, `ADMIN_EMAIL`, `ADMIN_LOGIN` e `ADMIN_SENHA` do `.env`.
+  Com o `.env.example`, o login é **`admin`** e a senha **`admin12345`**. Troque a senha fora do ambiente local.
+- Só cria o administrador se **não existir nenhum**. Rodar de novo não duplica nada e não
+  sobrescreve a senha de quem já trocou.
+- Se `ADMIN_SENHA` não estiver definida, o script só avisa no log e a API sobe normalmente.
+- O último administrador não pode ser excluído pela API (`409 ULTIMO_ADMINISTRADOR`), então
+  o sistema nunca fica sem administrador.
 
 ### Build de produção
 
@@ -129,6 +144,12 @@ Copie `.env.example` para `.env` e ajuste se necessário.
 | `POSTGRES_HOST` | `localhost` | Host do banco |
 | `POSTGRES_PORT` | `5432` | Porta do banco exposta na sua máquina |
 | `DATABASE_URL` | `postgres://quimiport:quimiport@localhost:5432/quimiport` | String de conexão usada pela API, pelas migrations e pelos testes de integração |
+| `JWT_SECRET` | (obrigatória) | Chave de assinatura dos tokens. **A API não sobe sem ela.** Use um texto longo e aleatório fora do ambiente local |
+| `JWT_VALIDADE_SEGUNDOS` | `28800` | Validade do token em segundos (8 horas) |
+| `ADMIN_NOME` | `Administrador` | Nome do primeiro administrador (seed) |
+| `ADMIN_EMAIL` | `admin@quimiport.local` | E-mail do primeiro administrador (seed) |
+| `ADMIN_LOGIN` | `admin` | Login do primeiro administrador (seed) |
+| `ADMIN_SENHA` | `admin12345` | Senha do primeiro administrador (seed). Sem ela, o seed não cria ninguém |
 
 ## Como executar os testes
 
@@ -199,9 +220,11 @@ Erros de validação (`DADOS_INVALIDOS`) trazem também `detalhes`, com o proble
 
 | HTTP | Quando | Códigos |
 | --- | --- | --- |
-| 400 | Dados de entrada inválidos | `DADOS_INVALIDOS`, `JSON_INVALIDO`, `NOME_OBRIGATORIO`, `CLASSE_RISCO_INVALIDA`, `STATUS_INVALIDO`, `PRODUTO_OBRIGATORIO`, `QUANTIDADE_INVALIDA`, `RESPONSAVEL_TECNICO_OBRIGATORIO` |
-| 404 | Recurso ou rota não existe | `PRODUTO_NAO_ENCONTRADO`, `CARGA_NAO_ENCONTRADA`, `CLASSE_RISCO_NAO_ENCONTRADA`, `GRUPO_COMPATIBILIDADE_NAO_ENCONTRADO`, `RESPONSAVEL_TECNICO_NAO_ENCONTRADO`, `ROTA_NAO_ENCONTRADA` |
-| 409 | Conflito com o estado atual | `PRODUTO_JA_INATIVO`, `PRODUTO_JA_ATIVO` |
+| 400 | Dados de entrada inválidos | `DADOS_INVALIDOS`, `JSON_INVALIDO`, `NOME_OBRIGATORIO`, `CLASSE_RISCO_INVALIDA`, `STATUS_INVALIDO`, `PRODUTO_OBRIGATORIO`, `QUANTIDADE_INVALIDA`, `RESPONSAVEL_TECNICO_OBRIGATORIO`, `EMAIL_OBRIGATORIO`, `LOGIN_OBRIGATORIO`, `SENHA_OBRIGATORIA`, `PERFIL_INVALIDO` |
+| 404 | Recurso ou rota não existe | `PRODUTO_NAO_ENCONTRADO`, `CARGA_NAO_ENCONTRADA`, `CLASSE_RISCO_NAO_ENCONTRADA`, `GRUPO_COMPATIBILIDADE_NAO_ENCONTRADO`, `RESPONSAVEL_TECNICO_NAO_ENCONTRADO`, `USUARIO_NAO_ENCONTRADO`, `ROTA_NAO_ENCONTRADA` |
+| 401 | Sem autenticação válida | `NAO_AUTENTICADO`, `TOKEN_INVALIDO`, `TOKEN_EXPIRADO`, `CREDENCIAIS_INVALIDAS` |
+| 403 | Perfil sem permissão | `ACESSO_NEGADO` |
+| 409 | Conflito com o estado atual | `PRODUTO_JA_INATIVO`, `PRODUTO_JA_ATIVO`, `LOGIN_JA_CADASTRADO`, `ULTIMO_ADMINISTRADOR` |
 | 413 | Corpo maior que 100 KB | `PAYLOAD_MUITO_GRANDE` |
 | 422 | Regra de negócio violada | `PRODUTO_INATIVO`, `TRANSICAO_INVALIDA`, `DOCUMENTACAO_INCOMPLETA` |
 | 500 | Erro inesperado (detalhes só no log) | `ERRO_INTERNO` |
@@ -327,6 +350,77 @@ Content-Type: application/json
 | GET | `/health` | Verifica se a API está no ar | 200 |
 | GET | `/docs` | Documentação interativa (Swagger UI); o contrato em JSON fica em `/docs/openapi.json` | 200 |
 
+### Usuários (Fase 3)
+
+| Método | Rota | Descrição | Sucesso |
+| --- | --- | --- | --- |
+| GET | `/administradores` | Lista administradores (paginação e filtro por login) | 200 |
+| PUT | `/administradores/:id` | Edita nome, e-mail e, opcionalmente, a senha | 200 |
+| DELETE | `/administradores/:id` | Exclui (o último administrador não pode ser excluído) | 204 |
+| POST | `/operadores` | Cadastra operador | 201 |
+| GET | `/operadores` | Lista operadores (paginação e filtro por login) | 200 |
+| PUT | `/operadores/:id` | Edita nome, e-mail e, opcionalmente, a senha | 200 |
+| DELETE | `/operadores/:id` | Exclui operador | 204 |
+| POST | `/despachantes` | Cadastra despachante | 201 |
+| GET | `/despachantes` | Lista despachantes (paginação e filtro por login) | 200 |
+| PUT | `/despachantes/:id` | Edita nome, e-mail e, opcionalmente, a senha | 200 |
+| DELETE | `/despachantes/:id` | Exclui despachante | 204 |
+
+Cadastro (`POST`): `{ "nome", "email", "login", "senha" }`, todos obrigatórios.
+Edição (`PUT`): `{ "nome", "email", "senha"? }`.
+
+Listagem: `GET /operadores?pagina=2&limite=20&login=ana` devolve
+`{ "dados": [...], "total": 35, "pagina": 2, "limite": 20 }`.
+
+- `pagina` começa em 1 (padrão 1). `limite` vai de 1 a 100 (padrão 10). `total` conta todas as páginas.
+- `login` filtra por trecho do login, sem diferenciar maiúsculas. Por exemplo, `ana` encontra `ana.souza` e `mariana`.
+- A ordem é alfabética por login.
+
+Regras:
+
+- **Senha:** guardada só como hash **bcrypt** (custo 10), nunca em texto puro. Nem a senha
+  nem o hash aparecem nas respostas. Precisa ter de 8 caracteres a 72 bytes (limite do bcrypt).
+- **Login:** único **no sistema inteiro**, não só dentro do perfil (um operador e um
+  despachante não podem ter o mesmo login). Fica gravado sem espaços nas pontas e em
+  minúsculas, então `Ana.Souza` e `ana.souza` são o mesmo login. Aceita de 3 a 50 caracteres
+  entre letras sem acento, números, `.`, `-` e `_`. Login repetido → `409 LOGIN_JA_CADASTRADO`.
+- **Login e perfil não mudam** depois do cadastro. O `PUT` não aceita `login`.
+- **O id precisa ser do perfil da rota.** Por exemplo, `PUT /operadores/:id` com o id de um
+  despachante devolve `404 USUARIO_NAO_ENCONTRADO`.
+- **Não há `POST /administradores`.** O primeiro administrador vem do [seed](#primeiro-administrador-seed).
+- **Campos além do mínimo do enunciado:** o `PUT /administradores/:id` também aceita `senha`
+  (opcional), e o `GET /administradores` também aceita o filtro `login`.
+
+### Autenticação (Fase 3)
+
+| Método | Rota | Descrição | Sucesso |
+| --- | --- | --- | --- |
+| POST | `/operadores/autenticacao` | Login de operador | 200 |
+| POST | `/despachantes/autenticacao` | Login de despachante | 200 |
+| POST | `/administradores/autenticacao` | Login de administrador (fora do enunciado; o admin precisa de token para cadastrar operadores) | 200 |
+
+Corpo: `{ "login", "senha" }`. Resposta:
+`{ "dados": { "token", "tipo": "Bearer", "expiraEm": 28800, "usuario": { ... } } }`.
+
+- **Token:** JWT assinado com HS256 e `JWT_SECRET`. O payload traz `id`, `perfil`, `login`, `nome`
+  e `exp`. Vale 8 horas (`JWT_VALIDADE_SEGUNDOS`). Vai nas rotas protegidas no header
+  `Authorization: Bearer <token>`.
+- **Mesma resposta para qualquer falha:** login inexistente, senha errada ou usuário de outro
+  perfil dão sempre `401 CREDENCIAIS_INVALIDAS`, que não revela quais logins existem. A
+  senha é conferida mesmo quando o login não existe, para o tempo de resposta também não revelar.
+- **Middlewares** (`src/api/middlewares/autenticacao.ts`):
+  - `autenticar`: exige o token, valida assinatura e expiração e confere se o usuário ainda
+    existe. Um usuário excluído perde o acesso na hora, mesmo com token válido. Deixa
+    `{ id, perfil, login, nome }` em `res.locals.usuario`.
+  - `autorizar(...perfis)`: vem depois do `autenticar`. Perfil fora da lista → 403.
+
+  | HTTP | Código | Quando |
+  | --- | --- | --- |
+  | 401 | `NAO_AUTENTICADO` | Sem header `Authorization: Bearer <token>` |
+  | 401 | `TOKEN_INVALIDO` | Assinatura inválida, token adulterado ou usuário excluído |
+  | 401 | `TOKEN_EXPIRADO` | Token vencido: é preciso logar de novo |
+  | 403 | `ACESSO_NEGADO` | Autenticado, mas o perfil não tem permissão |
+
 ## Regras de negócio
 
 **Produto químico**
@@ -392,6 +486,7 @@ em `src/infra/migrations`.
 | `carga_quimica` | `id` (uuid) | `responsavel_tecnico_id` → `responsavel_tecnico.id` | `codigo_carga`, `quantidade`, `unidade_medida`, `origem`, `destino`, `documentacao_obrigatoria`, `status`, `data_entrada`, `motivo_bloqueio` |
 | `produto_carga_quimica` | `id` (uuid) | `produto_id` → `produto_quimico.id`<br>`carga_quimica_id` → `carga_quimica.id` | — |
 | `documento` | `id` (uuid) | `carga_quimica_id` → `carga_quimica.id` | `arquivo`, `titulo` |
+| `usuario` | `id` (uuid) | — | `nome`, `email`, `login` (único), `senha_hash`, `perfil` |
 
 ### Relacionamentos
 
@@ -438,7 +533,11 @@ Todas as tabelas têm também `created_at` e `updated_at`.
   quantidades diferentes para cada produto da carga.
 - **Compatibilidade entre produtos:** usar os grupos de compatibilidade para impedir
   cargas com produtos incompatíveis.
-- **Usuários e permissões:** autenticação e perfis (operador, inspetor, responsável técnico).
+- **Usuários e permissões:** a tabela `usuario` (migration 0004) guarda administradores,
+  operadores e despachantes, separados pela coluna `perfil`. Uma tabela só, e não três,
+  porque os três perfis têm os mesmos campos e o login precisa ser único entre eles.
+  Assim o login identifica sozinho o usuário e o perfil dele. Checks no banco garantem o
+  perfil válido e o login em minúsculas.
 
 ## Decisões arquiteturais
 

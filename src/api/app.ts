@@ -8,6 +8,9 @@ import { CargaRepository } from "../application/repositories/CargaRepository";
 import { ClasseRiscoRepository } from "../application/repositories/ClasseRiscoRepository";
 import { GrupoCompatibilidadeRepository } from "../application/repositories/GrupoCompatibilidadeRepository";
 import { ResponsavelTecnicoRepository } from "../application/repositories/ResponsavelTecnicoRepository";
+import { UsuarioRepository } from "../application/repositories/UsuarioRepository";
+import { SenhaHasher } from "../application/services/SenhaHasher";
+import { TokenService } from "../application/services/TokenService";
 import { CriarProduto } from "../application/use-cases/produto/CriarProduto";
 import { AtualizarProduto } from "../application/use-cases/produto/AtualizarProduto";
 import { InativarProduto } from "../application/use-cases/produto/InativarProduto";
@@ -26,19 +29,28 @@ import { ListarGruposCompatibilidade } from "../application/use-cases/grupo-comp
 import { CriarResponsavelTecnico } from "../application/use-cases/responsavel-tecnico/CriarResponsavelTecnico";
 import { ListarResponsaveisTecnicos } from "../application/use-cases/responsavel-tecnico/ListarResponsaveisTecnicos";
 import { BuscarResponsavelTecnico } from "../application/use-cases/responsavel-tecnico/BuscarResponsavelTecnico";
+import { CriarUsuario } from "../application/use-cases/usuario/CriarUsuario";
+import { ListarUsuarios } from "../application/use-cases/usuario/ListarUsuarios";
+import { AtualizarUsuario } from "../application/use-cases/usuario/AtualizarUsuario";
+import { ExcluirUsuario } from "../application/use-cases/usuario/ExcluirUsuario";
+import { AutenticarUsuario } from "../application/use-cases/usuario/AutenticarUsuario";
+import { Perfil } from "../domain/enums/Perfil";
 import { ProdutoController } from "./controllers/ProdutoController";
 import { CargaController } from "./controllers/CargaController";
 import { ClasseRiscoController } from "./controllers/ClasseRiscoController";
 import { GrupoCompatibilidadeController } from "./controllers/GrupoCompatibilidadeController";
 import { ResponsavelTecnicoController } from "./controllers/ResponsavelTecnicoController";
+import { UsuarioController } from "./controllers/UsuarioController";
 import { produtoRoutes } from "./routes/produto.routes";
 import { cargaRoutes } from "./routes/carga.routes";
 import { classeRiscoRoutes } from "./routes/classeRisco.routes";
 import { grupoCompatibilidadeRoutes } from "./routes/grupoCompatibilidade.routes";
 import { responsavelTecnicoRoutes } from "./routes/responsavelTecnico.routes";
+import { usuarioRoutes } from "./routes/usuario.routes";
 import { docsRoutes } from "./routes/docs.routes";
 import { requestLogger } from "./middlewares/requestLogger";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler";
+import { criarAutenticar } from "./middlewares/autenticacao";
 
 export interface AppDependencies {
   produtoRepository: ProdutoRepository;
@@ -46,6 +58,9 @@ export interface AppDependencies {
   classeRiscoRepository: ClasseRiscoRepository;
   grupoCompatibilidadeRepository: GrupoCompatibilidadeRepository;
   responsavelTecnicoRepository: ResponsavelTecnicoRepository;
+  usuarioRepository: UsuarioRepository;
+  senhaHasher: SenhaHasher;
+  tokenService: TokenService;
 }
 
 export function createApp({
@@ -54,6 +69,9 @@ export function createApp({
   classeRiscoRepository,
   grupoCompatibilidadeRepository,
   responsavelTecnicoRepository,
+  usuarioRepository,
+  senhaHasher,
+  tokenService,
 }: AppDependencies): Express {
   const produtoController = new ProdutoController({
     criarProduto: new CriarProduto(produtoRepository, classeRiscoRepository, grupoCompatibilidadeRepository),
@@ -88,6 +106,23 @@ export function createApp({
     buscarResponsavelTecnico: new BuscarResponsavelTecnico(responsavelTecnicoRepository),
   });
 
+  // Os mesmos casos de uso servem aos três perfis; cada rota passa o seu.
+  const casosDeUsoUsuario = {
+    criarUsuario: new CriarUsuario(usuarioRepository, senhaHasher),
+    listarUsuarios: new ListarUsuarios(usuarioRepository),
+    atualizarUsuario: new AtualizarUsuario(usuarioRepository, senhaHasher),
+    excluirUsuario: new ExcluirUsuario(usuarioRepository),
+    autenticarUsuario: new AutenticarUsuario(usuarioRepository, senhaHasher, tokenService),
+  };
+
+  // Middleware que exige token válido. Ainda não está aplicado em nenhuma rota:
+  // a proteção (passar `autenticar` + autorizar(...perfis) para os routers) é a
+  // próxima etapa. Ver middlewares/autenticacao.ts.
+  const autenticar = criarAutenticar(tokenService, usuarioRepository);
+  void autenticar;
+  const rotasDeUsuario = (perfil: Perfil, caminho: string, permitirCadastro: boolean) =>
+    usuarioRoutes(new UsuarioController(perfil, caminho, casosDeUsoUsuario), { permitirCadastro });
+
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "100kb" }));
@@ -100,6 +135,9 @@ export function createApp({
   app.use("/classes-risco", classeRiscoRoutes(classeRiscoController));
   app.use("/grupos-compatibilidade", grupoCompatibilidadeRoutes(grupoCompatibilidadeController));
   app.use("/responsaveis-tecnicos", responsavelTecnicoRoutes(responsavelTecnicoController));
+  app.use("/administradores", rotasDeUsuario(Perfil.ADMINISTRADOR, "/administradores", false));
+  app.use("/operadores", rotasDeUsuario(Perfil.OPERADOR, "/operadores", true));
+  app.use("/despachantes", rotasDeUsuario(Perfil.DESPACHANTE, "/despachantes", true));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

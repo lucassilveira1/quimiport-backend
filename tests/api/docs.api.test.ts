@@ -46,6 +46,20 @@ describe("API - Documentação", () => {
         "PATCH /cargas-quimicas/{id}/liberar",
         "PATCH /cargas-quimicas/{id}/bloquear",
         "PATCH /cargas-quimicas/{id}/cancelar",
+        "POST /administradores/autenticacao",
+        "POST /operadores/autenticacao",
+        "POST /despachantes/autenticacao",
+        "GET /administradores",
+        "PUT /administradores/{id}",
+        "DELETE /administradores/{id}",
+        "POST /operadores",
+        "GET /operadores",
+        "PUT /operadores/{id}",
+        "DELETE /operadores/{id}",
+        "POST /despachantes",
+        "GET /despachantes",
+        "PUT /despachantes/{id}",
+        "DELETE /despachantes/{id}",
       ].sort()
     );
   });

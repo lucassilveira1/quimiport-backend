@@ -31,6 +31,7 @@ export interface UsuarioLogado {
 export interface Usuario {
   id: string;
   nome: string;
+  email: string;
   login: string;
   perfil: Perfil;
   createdAt?: string;

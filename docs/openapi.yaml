@@ -6,7 +6,8 @@ info:
     API de gestão de cargas químicas portuárias (Tech Challenge Fase 2 - Pós Tech Full Stack Development).
 
     **Formato das respostas**
-    - Sucesso: os dados vêm em `dados`; listagens trazem também `total`.
+    - Sucesso: os dados vêm em `dados`; listagens trazem também `total`
+      (e as de usuários, paginadas, trazem `pagina` e `limite`).
     - Erro: sempre `{ "erro": { "codigo", "mensagem", "detalhes?" } }`. O `codigo` é estável e
       pode ser usado pelo cliente; a `mensagem` é para leitura humana.
     - `detalhes` só aparece em `DADOS_INVALIDOS` e lista o problema de cada campo.
@@ -15,8 +16,9 @@ info:
     | HTTP | Quando |
     | --- | --- |
     | 400 | Dados de entrada inválidos (formato, campo obrigatório, enum, UUID, JSON malformado, campo não permitido) |
+    | 401 | Login ou senha inválidos (`CREDENCIAIS_INVALIDAS`) |
     | 404 | Recurso ou rota não existe |
-    | 409 | Conflito com o estado atual (produto já ativo/inativo) |
+    | 409 | Conflito com o estado atual (produto já ativo/inativo, login já cadastrado, último administrador) |
     | 413 | Corpo maior que 100 KB |
     | 422 | Regra de negócio violada (produto inativo, transição inválida, documentação incompleta) |
     | 500 | Erro inesperado (detalhes só no log do servidor) |
@@ -37,6 +39,14 @@ tags:
     description: Cadastro de referência (somente leitura), criado pela migration 0003.
   - name: Responsáveis técnicos
     description: Profissionais que respondem tecnicamente pelas cargas.
+  - name: Administradores
+    description: |
+      Gerenciam operadores e despachantes. Não há rota de cadastro: o primeiro administrador
+      é criado pelo seed (`npm run db:seed`, que roda sozinho no Docker).
+  - name: Operadores
+    description: Cadastram produtos, registram cargas e mudam o status delas.
+  - name: Despachantes
+    description: Só consultam produtos e cargas.
   - name: Produtos químicos
     description: Cadastro de produtos químicos, com classe de risco e grupos de compatibilidade.
   - name: Cargas químicas
@@ -667,6 +677,318 @@ paths:
         "404": { $ref: "#/components/responses/CargaNaoEncontrada" }
         "422": { $ref: "#/components/responses/TransicaoNegada" }
 
+  /administradores/autenticacao:
+    post:
+      operationId: autenticarAdministrador
+      tags: [Administradores]
+      summary: Autentica um administrador e devolve o token de acesso
+      description: |
+        Rota pública. Devolve um JWT para enviar nas rotas protegidas no header
+        `Authorization: Bearer <token>`. O payload traz `id`, `perfil`, `login`, `nome` e `exp`.
+        O login não diferencia maiúsculas.
+
+        Login inexistente, senha errada ou usuário de outro perfil dão a mesma resposta
+        (`401 CREDENCIAIS_INVALIDAS`), para não revelar quais logins existem.
+
+        Não consta no enunciado (que pede só operadores e despachantes), mas o administrador
+        precisa de token para cadastrar operadores.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credenciais" }
+            example: { login: admin, senha: admin12345 }
+      responses:
+        "200":
+          description: Autenticado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RespostaAutenticacao" }
+        "400": { $ref: "#/components/responses/DadosInvalidos" }
+        "401": { $ref: "#/components/responses/CredenciaisInvalidas" }
+
+  /administradores:
+    get:
+      operationId: listarAdministradores
+      tags: [Administradores]
+      summary: Lista os administradores com paginação
+      parameters:
+        - $ref: "#/components/parameters/Pagina"
+        - $ref: "#/components/parameters/Limite"
+        - $ref: "#/components/parameters/FiltroLogin"
+      responses:
+        "200":
+          description: Página de administradores, ordenada por login
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListaUsuarios" }
+        "400": { $ref: "#/components/responses/DadosInvalidos" }
+
+  /administradores/{id}:
+    put:
+      operationId: atualizarAdministrador
+      tags: [Administradores]
+      summary: Edita um administrador
+      description: |
+        Altera `nome` e `email`; a `senha` é opcional e, se vier, é trocada. `login` e perfil não mudam.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AtualizarUsuario" }
+            example:
+              nome: Ana Souza Lima
+              email: ana.lima@quimiport.com.br
+      responses:
+        "200":
+          description: Administrador atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RespostaUsuario" }
+        "400": { $ref: "#/components/responses/DadosInvalidos" }
+        "404": { $ref: "#/components/responses/AdministradorNaoEncontrado" }
+    delete:
+      operationId: excluirAdministrador
+      tags: [Administradores]
+      summary: Exclui um administrador
+      description: O último administrador do sistema não pode ser excluído (`409 ULTIMO_ADMINISTRADOR`).
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: Administrador excluído
+        "400": { $ref: "#/components/responses/IdInvalido" }
+        "404": { $ref: "#/components/responses/AdministradorNaoEncontrado" }
+        "409":
+          description: É o último administrador
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erro" }
+              example:
+                erro: { codigo: ULTIMO_ADMINISTRADOR, mensagem: O último administrador do sistema não pode ser excluído. }
+
+  /operadores/autenticacao:
+    post:
+      operationId: autenticarOperador
+      tags: [Operadores]
+      summary: Autentica um operador e devolve o token de acesso
+      description: |
+        Rota pública. Devolve um JWT para enviar nas rotas protegidas no header
+        `Authorization: Bearer <token>`. O payload traz `id`, `perfil`, `login`, `nome` e `exp`.
+        O login não diferencia maiúsculas.
+
+        Login inexistente, senha errada ou usuário de outro perfil dão a mesma resposta
+        (`401 CREDENCIAIS_INVALIDAS`), para não revelar quais logins existem.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credenciais" }
+            example: { login: ana.souza, senha: senhaSegura123 }
+      responses:
+        "200":
+          description: Autenticado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RespostaAutenticacao" }
+        "400": { $ref: "#/components/responses/DadosInvalidos" }
+        "401": { $ref: "#/components/responses/CredenciaisInvalidas" }
+
+  /operadores:
+    post:
+      operationId: criarOperador
+      tags: [Operadores]
+      summary: Cadastra um operador
+      description: |
+        Apenas administradores podem cadastrar operadores. (a checagem de perfil entra junto com a autenticação.)
+
+        **Regras:** `login` é único no sistema inteiro (vale para todos os perfis) e é gravado em
+        minúsculas; a senha é guardada com hash bcrypt e nunca aparece nas respostas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CriarUsuario" }
+            example:
+              nome: Ana Souza
+              email: ana.souza@quimiport.com.br
+              login: ana.souza
+              senha: senhaSegura123
+      responses:
+        "201":
+          description: Operador cadastrado
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RespostaUsuario" }
+        "400": { $ref: "#/components/responses/DadosInvalidos" }
+        "409": { $ref: "#/components/responses/LoginJaCadastrado" }
+    get:
+      operationId: listarOperadores
+      tags: [Operadores]
+      summary: Lista os operadores com paginação
+      parameters:
+        - $ref: "#/components/parameters/Pagina"
+        - $ref: "#/components/parameters/Limite"
+        - $ref: "#/components/parameters/FiltroLogin"
+      responses:
+        "200":
+          description: Página de operadores, ordenada por login
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListaUsuarios" }
+        "400": { $ref: "#/components/responses/DadosInvalidos" }
+
+  /operadores/{id}:
+    put:
+      operationId: atualizarOperador
+      tags: [Operadores]
+      summary: Edita um operador
+      description: |
+        Altera `nome` e `email`; a `senha` é opcional e, se vier, é trocada. `login` e perfil não mudam.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AtualizarUsuario" }
+            example:
+              nome: Ana Souza Lima
+              email: ana.lima@quimiport.com.br
+      responses:
+        "200":
+          description: Operador atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RespostaUsuario" }
+        "400": { $ref: "#/components/responses/DadosInvalidos" }
+        "404": { $ref: "#/components/responses/OperadorNaoEncontrado" }
+    delete:
+      operationId: excluirOperador
+      tags: [Operadores]
+      summary: Exclui um operador
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: Operador excluído
+        "400": { $ref: "#/components/responses/IdInvalido" }
+        "404": { $ref: "#/components/responses/OperadorNaoEncontrado" }
+
+  /despachantes/autenticacao:
+    post:
+      operationId: autenticarDespachante
+      tags: [Despachantes]
+      summary: Autentica um despachante e devolve o token de acesso
+      description: |
+        Rota pública. Devolve um JWT para enviar nas rotas protegidas no header
+        `Authorization: Bearer <token>`. O payload traz `id`, `perfil`, `login`, `nome` e `exp`.
+        O login não diferencia maiúsculas.
+
+        Login inexistente, senha errada ou usuário de outro perfil dão a mesma resposta
+        (`401 CREDENCIAIS_INVALIDAS`), para não revelar quais logins existem.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credenciais" }
+            example: { login: ana.souza, senha: senhaSegura123 }
+      responses:
+        "200":
+          description: Autenticado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RespostaAutenticacao" }
+        "400": { $ref: "#/components/responses/DadosInvalidos" }
+        "401": { $ref: "#/components/responses/CredenciaisInvalidas" }
+
+  /despachantes:
+    post:
+      operationId: criarDespachante
+      tags: [Despachantes]
+      summary: Cadastra um despachante
+      description: |
+        Operadores ou administradores podem cadastrar despachantes. (a checagem de perfil entra junto com a autenticação.)
+
+        **Regras:** `login` é único no sistema inteiro (vale para todos os perfis) e é gravado em
+        minúsculas; a senha é guardada com hash bcrypt e nunca aparece nas respostas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CriarUsuario" }
+            example:
+              nome: Ana Souza
+              email: ana.souza@quimiport.com.br
+              login: ana.souza
+              senha: senhaSegura123
+      responses:
+        "201":
+          description: Despachante cadastrado
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RespostaUsuario" }
+        "400": { $ref: "#/components/responses/DadosInvalidos" }
+        "409": { $ref: "#/components/responses/LoginJaCadastrado" }
+    get:
+      operationId: listarDespachantes
+      tags: [Despachantes]
+      summary: Lista os despachantes com paginação
+      parameters:
+        - $ref: "#/components/parameters/Pagina"
+        - $ref: "#/components/parameters/Limite"
+        - $ref: "#/components/parameters/FiltroLogin"
+      responses:
+        "200":
+          description: Página de despachantes, ordenada por login
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListaUsuarios" }
+        "400": { $ref: "#/components/responses/DadosInvalidos" }
+
+  /despachantes/{id}:
+    put:
+      operationId: atualizarDespachante
+      tags: [Despachantes]
+      summary: Edita um despachante
+      description: |
+        Altera `nome` e `email`; a `senha` é opcional e, se vier, é trocada. `login` e perfil não mudam.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AtualizarUsuario" }
+            example:
+              nome: Ana Souza Lima
+              email: ana.lima@quimiport.com.br
+      responses:
+        "200":
+          description: Despachante atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RespostaUsuario" }
+        "400": { $ref: "#/components/responses/DadosInvalidos" }
+        "404": { $ref: "#/components/responses/DespachanteNaoEncontrado" }
+    delete:
+      operationId: excluirDespachante
+      tags: [Despachantes]
+      summary: Exclui um despachante
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: Despachante excluído
+        "400": { $ref: "#/components/responses/IdInvalido" }
+        "404": { $ref: "#/components/responses/DespachanteNaoEncontrado" }
+
 components:
   parameters:
     Id:
@@ -675,6 +997,28 @@ components:
       required: true
       description: Id (UUID) do recurso.
       schema: { type: string, format: uuid }
+    Pagina:
+      name: pagina
+      in: query
+      description: Número da página, a partir de 1.
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limite:
+      name: limite
+      in: query
+      description: Itens por página.
+      schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+    FiltroLogin:
+      name: login
+      in: query
+      description: Trecho do login (sem diferenciar maiúsculas). Ex.`ana` encontra `ana.souza` e `mariana`.
+      schema: { type: string, maxLength: 50 }
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token obtido em POST /operadores/autenticacao, /despachantes/autenticacao ou /administradores/autenticacao.
 
   headers:
     Location:
@@ -682,6 +1026,43 @@ components:
       schema: { type: string, example: /produtos-quimicos/5c1d8e2a-3b4f-4a6c-9d7e-8f9a0b1c2d3e }
 
   responses:
+    CredenciaisInvalidas:
+      description: Login ou senha inválidos (ou o usuário é de outro perfil)
+      headers:
+        WWW-Authenticate: { schema: { type: string, example: Bearer realm="quimiport" } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Erro" }
+          example:
+            erro: { codigo: CREDENCIAIS_INVALIDAS, mensagem: Login ou senha inválidos. }
+    LoginJaCadastrado:
+      description: Login já usado por outro usuário (de qualquer perfil)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Erro" }
+          example:
+            erro: { codigo: LOGIN_JA_CADASTRADO, mensagem: O login "ana.souza" já está em uso. }
+    AdministradorNaoEncontrado:
+      description: Administrador não encontrado (ou o id é de outro perfil)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Erro" }
+          example:
+            erro: { codigo: USUARIO_NAO_ENCONTRADO, mensagem: Administrador não encontrado. }
+    OperadorNaoEncontrado:
+      description: Operador não encontrado (ou o id é de outro perfil)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Erro" }
+          example:
+            erro: { codigo: USUARIO_NAO_ENCONTRADO, mensagem: Operador não encontrado. }
+    DespachanteNaoEncontrado:
+      description: Despachante não encontrado (ou o id é de outro perfil)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Erro" }
+          example:
+            erro: { codigo: USUARIO_NAO_ENCONTRADO, mensagem: Despachante não encontrado. }
     DadosInvalidos:
       description: Dados de entrada inválidos
       content:
@@ -809,6 +1190,14 @@ components:
                 - CLASSE_RISCO_NAO_ENCONTRADA
                 - GRUPO_COMPATIBILIDADE_NAO_ENCONTRADO
                 - RESPONSAVEL_TECNICO_NAO_ENCONTRADO
+                - USUARIO_NAO_ENCONTRADO
+                - NAO_AUTENTICADO
+                - TOKEN_INVALIDO
+                - TOKEN_EXPIRADO
+                - CREDENCIAIS_INVALIDAS
+                - ACESSO_NEGADO
+                - LOGIN_JA_CADASTRADO
+                - ULTIMO_ADMINISTRADOR
                 - ROTA_NAO_ENCONTRADA
                 - PRODUTO_JA_INATIVO
                 - PRODUTO_JA_ATIVO
@@ -863,6 +1252,84 @@ components:
         id: { type: string, format: uuid }
         codigo: { type: string, example: G1 }
         descricao: { type: string, example: Ácidos }
+
+    Credenciais:
+      type: object
+      required: [login, senha]
+      additionalProperties: false
+      properties:
+        login: { type: string, maxLength: 50 }
+        senha: { type: string, format: password }
+
+    RespostaAutenticacao:
+      type: object
+      properties:
+        dados:
+          type: object
+          properties:
+            token: { type: string, description: JWT (HS256)., example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9... }
+            tipo: { type: string, enum: [Bearer] }
+            expiraEm: { type: integer, description: Validade do token em segundos., example: 28800 }
+            usuario: { $ref: "#/components/schemas/Usuario" }
+
+    CriarUsuario:
+      type: object
+      required: [nome, email, login, senha]
+      additionalProperties: false
+      properties:
+        nome: { type: string, maxLength: 150 }
+        email: { type: string, format: email, maxLength: 150 }
+        login:
+          type: string
+          minLength: 3
+          maxLength: 50
+          pattern: '^[a-zA-Z0-9._-]+$'
+          description: Único no sistema inteiro. Gravado em minúsculas.
+        senha:
+          type: string
+          format: password
+          minLength: 8
+          description: De 8 caracteres a 72 bytes (limite do bcrypt).
+
+    AtualizarUsuario:
+      type: object
+      required: [nome, email]
+      additionalProperties: false
+      properties:
+        nome: { type: string, maxLength: 150 }
+        email: { type: string, format: email, maxLength: 150 }
+        senha:
+          type: string
+          format: password
+          minLength: 8
+          description: Opcional. Se vier, substitui a senha atual.
+
+    Usuario:
+      type: object
+      description: A senha (e o hash dela) nunca aparece nas respostas.
+      properties:
+        id: { type: string, format: uuid }
+        nome: { type: string, example: Ana Souza }
+        email: { type: string, example: ana.souza@quimiport.com.br }
+        login: { type: string, example: ana.souza }
+        perfil: { type: string, enum: [administrador, operador, despachante] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    RespostaUsuario:
+      type: object
+      properties:
+        dados: { $ref: "#/components/schemas/Usuario" }
+
+    ListaUsuarios:
+      type: object
+      properties:
+        dados:
+          type: array
+          items: { $ref: "#/components/schemas/Usuario" }
+        total: { type: integer, description: Total que atende ao filtro (todas as páginas)., example: 25 }
+        pagina: { type: integer, example: 1 }
+        limite: { type: integer, example: 10 }
 
     CriarResponsavelTecnico:
       type: object

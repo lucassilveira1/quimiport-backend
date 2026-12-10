@@ -17,15 +17,29 @@ export const STATUS_POR_CODIGO: Record<string, number> = {
   PRODUTO_OBRIGATORIO: 400,
   QUANTIDADE_INVALIDA: 400,
   RESPONSAVEL_TECNICO_OBRIGATORIO: 400,
+  EMAIL_OBRIGATORIO: 400,
+  LOGIN_OBRIGATORIO: 400,
+  SENHA_OBRIGATORIA: 400,
+  PERFIL_INVALIDO: 400,
+  // 401: sem autenticação válida
+  NAO_AUTENTICADO: 401,
+  TOKEN_INVALIDO: 401,
+  TOKEN_EXPIRADO: 401,
+  CREDENCIAIS_INVALIDAS: 401,
+  // 403: autenticado, mas o perfil não tem permissão
+  ACESSO_NEGADO: 403,
   // 404: recurso não existe
   PRODUTO_NAO_ENCONTRADO: 404,
   CARGA_NAO_ENCONTRADA: 404,
   GRUPO_COMPATIBILIDADE_NAO_ENCONTRADO: 404,
   CLASSE_RISCO_NAO_ENCONTRADA: 404,
   RESPONSAVEL_TECNICO_NAO_ENCONTRADO: 404,
+  USUARIO_NAO_ENCONTRADO: 404,
   // 409: conflito com o estado atual
   PRODUTO_JA_INATIVO: 409,
   PRODUTO_JA_ATIVO: 409,
+  LOGIN_JA_CADASTRADO: 409,
+  ULTIMO_ADMINISTRADOR: 409,
   // 422: regra de negócio violada
   PRODUTO_INATIVO: 422,
   TRANSICAO_INVALIDA: 422,
@@ -50,6 +64,7 @@ export function errorHandler(err: any, req: Request, res: Response, next: NextFu
 
   if (err instanceof DomainError) {
     const status = STATUS_POR_CODIGO[err.code] ?? 422;
+    if (status === 401) res.setHeader("WWW-Authenticate", 'Bearer realm="quimiport"');
     if (!emTeste) logger.warn(`[${status}] ${rota} - ${err.code}: ${err.message}`);
     res.status(status).json(corpoErro(err.code, err.message));
     return;

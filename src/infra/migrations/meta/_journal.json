@@ -29,6 +29,13 @@
       "when": 1793230979804,
       "tag": "0003_seed_grupos_compatibilidade",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796906907901,
+      "tag": "0004_usuarios",
+      "breakpoints": true
     }
   ]
 }
