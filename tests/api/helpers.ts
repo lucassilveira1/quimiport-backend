@@ -2,12 +2,18 @@
 // Sobe a aplicação real (rotas + controllers + casos de uso + domínio),
 // trocando só o banco por repositórios em memória.
 import request from "supertest";
-import { createApp } from "../../src/api/app";
+import { AppDependencies, createApp } from "../../src/api/app";
 import { ProdutoRepository } from "../../src/application/repositories/ProdutoRepository";
 import { CargaRepository } from "../../src/application/repositories/CargaRepository";
 import { ClasseRiscoRepository } from "../../src/application/repositories/ClasseRiscoRepository";
 import { GrupoCompatibilidadeRepository } from "../../src/application/repositories/GrupoCompatibilidadeRepository";
 import { ResponsavelTecnicoRepository } from "../../src/application/repositories/ResponsavelTecnicoRepository";
+import { FiltroUsuarios, UsuarioRepository } from "../../src/application/repositories/UsuarioRepository";
+import { Usuario } from "../../src/domain/entities/Usuario";
+import { Perfil } from "../../src/domain/enums/Perfil";
+import { DomainError } from "../../src/domain/errors/DomainError";
+import { BcryptSenhaHasher } from "../../src/infra/security/BcryptSenhaHasher";
+import { JwtTokenService } from "../../src/infra/security/JwtTokenService";
 import { ProdutoQuimico } from "../../src/domain/entities/ProdutoQuimico";
 import { ResponsavelTecnico } from "../../src/domain/entities/ResponsavelTecnico";
 import { CargaQuimica, ResponsavelDaCarga } from "../../src/domain/entities/CargaQuimica";
@@ -118,13 +124,57 @@ export class ResponsavelTecnicoRepositoryEmMemoria implements ResponsavelTecnico
   }
 }
 
-export function criarAppDeTeste() {
+/** Mesmo comportamento do Postgres: login único em todos os perfis, ordem por login. */
+export class UsuarioRepositoryEmMemoria implements UsuarioRepository {
+  readonly usuarios = new Map<string, Usuario>();
+
+  async criar(usuario: Usuario) {
+    if ([...this.usuarios.values()].some((u) => u.login === usuario.login)) {
+      throw new DomainError("LOGIN_JA_CADASTRADO", `O login "${usuario.login}" já está em uso.`);
+    }
+    this.usuarios.set(usuario.id, usuario);
+    return usuario;
+  }
+  async buscarPorId(id: string) {
+    return this.usuarios.get(id) ?? null;
+  }
+  async buscarPorLogin(login: string) {
+    return [...this.usuarios.values()].find((u) => u.login === login) ?? null;
+  }
+  async listar({ perfil, login, pagina, limite }: FiltroUsuarios) {
+    const filtrados = [...this.usuarios.values()]
+      .filter((u) => u.perfil === perfil && (!login || u.login.includes(login)))
+      .sort((a, b) => a.login.localeCompare(b.login));
+    return { itens: filtrados.slice((pagina - 1) * limite, pagina * limite), total: filtrados.length };
+  }
+  async contarPorPerfil(perfil: Perfil) {
+    return [...this.usuarios.values()].filter((u) => u.perfil === perfil).length;
+  }
+  async atualizar(usuario: Usuario) {
+    return usuario; // a entidade já foi alterada pelo caso de uso
+  }
+  async excluir(id: string) {
+    this.usuarios.delete(id);
+  }
+}
+
+/** bcrypt com custo baixo: o hash continua real, mas os testes rodam rápido. */
+export const senhaHasherDeTeste = new BcryptSenhaHasher(4);
+
+export const SEGREDO_JWT_TESTE = "segredo-de-teste";
+export const tokenServiceDeTeste = new JwtTokenService(SEGREDO_JWT_TESTE);
+
+export function criarAppDeTeste(sobrescrever: Partial<AppDependencies> = {}) {
   return createApp({
     produtoRepository: new ProdutoRepositoryEmMemoria(),
     cargaRepository: new CargaRepositoryEmMemoria(),
     classeRiscoRepository: new ClasseRiscoRepositoryEmMemoria(),
     grupoCompatibilidadeRepository: new GrupoCompatibilidadeRepositoryEmMemoria(),
     responsavelTecnicoRepository: new ResponsavelTecnicoRepositoryEmMemoria(),
+    usuarioRepository: new UsuarioRepositoryEmMemoria(),
+    senhaHasher: senhaHasherDeTeste,
+    tokenService: tokenServiceDeTeste,
+    ...sobrescrever,
   });
 }
 

@@ -21,5 +21,6 @@ COPY --from=build /usr/src/app/docs/openapi.yaml ./docs/openapi.yaml
 
 EXPOSE 3000
 
-# Aplica as migrations pendentes e só então sobe a API.
-CMD ["sh", "-c", "node dist/infra/database/migrate.js && node dist/server.js"]
+# Aplica as migrations pendentes, cria o primeiro administrador (se ainda não
+# houver nenhum) e só então sobe a API.
+CMD ["sh", "-c", "node dist/infra/database/migrate.js && node dist/infra/database/seedAdmin.js && node dist/server.js"]
