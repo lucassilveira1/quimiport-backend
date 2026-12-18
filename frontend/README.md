@@ -253,6 +253,52 @@ atualizar status, produtos, administração).
 | PostgreSQL, Docker e CI do back | Front-end em React |
 | Swagger e Postman | Docker Compose com front, back e banco; CI do front |
 
+## Telas de cargas
+
+Páginas de cargas do front (lista, detalhes e registro), integradas à API. Rotas: `/cargas`, `/cargas/:id` e `/cargas/nova`.
+
+### Como usar
+
+**Lista de cargas (`/cargas`)**
+
+1. Abra **Cargas** no menu. Todos os perfis veem esta página.
+2. Use o campo de busca para filtrar por código da carga ou nome do produto, e o filtro de status para ver só um status.
+3. A lista mostra 10 cargas por página. Use **Anterior** e **Próxima** para navegar.
+4. Clique numa linha para abrir os detalhes.
+5. O botão **+ Registrar carga** só aparece para operador e administrador.
+
+**Detalhes da carga (`/cargas/:id`)**
+
+1. A tela mostra o status, a quantidade com a unidade, a origem, o destino, o responsável técnico, a situação da documentação, as datas e, em cargas bloqueadas, o motivo do bloqueio.
+2. A tabela de produtos mostra o número ONU e a classe de risco de cada produto da carga.
+3. Operador e administrador veem o botão **Atualizar status**, exceto em cargas finalizadas ou canceladas.
+
+**Registrar carga (`/cargas/nova`, operador e administrador)**
+
+1. Preencha o código, o responsável técnico, a quantidade, a unidade de medida, a origem e o destino.
+2. Marque um ou mais produtos. Só aparecem produtos ativos.
+3. Indique se a documentação obrigatória está completa ou pendente. Uma carga com documentação pendente não pode ser liberada.
+4. Clique em **Registrar carga**. Ao concluir, a tela abre os detalhes da carga criada.
+
+O formulário valida a quantidade maior que zero, o responsável técnico obrigatório, ao menos um produto e os campos código, origem e destino. Se a API recusar o cadastro (por exemplo, produto inativo), a mensagem aparece no topo da tela e no campo correspondente.
+
+### O que já existia na Fase 2 × o que é novo (telas de cargas)
+
+| Fase 2 (já existia) | Fase 3 (novo) |
+| --- | --- |
+| Entidade de carga com validações e máquina de estados | Telas de lista, detalhes e registro de cargas |
+| Endpoints `POST`, `GET` e `PATCH` de `/cargas-quimicas` | Integração das telas com esses endpoints, via Axios |
+| Regra de que produto inativo não entra em carga nova | Formulário que lista só produtos ativos (a API continua validando) |
+| Erros padronizados da API (`codigo` e `mensagem`) | Exibição dessas mensagens nos formulários |
+
+### Decisões das telas de cargas
+
+- **Busca, filtro e paginação no front.** O `GET /cargas-quimicas` devolve todas as cargas, sem paginação nem busca por texto. Com muitas cargas, o ideal é levar esses filtros para a API.
+- **Vários produtos por carga.** O formulário segue a API, que aceita uma lista de produtos com no mínimo um.
+- **Validação em duas camadas.** O formulário valida antes de enviar, para dar resposta rápida. A API continua sendo a fonte das regras de negócio.
+- **Componentes compartilhados.** As telas reaproveitam `Tabela`, `Input`, `Select`, `BadgeStatus`, `MensagemErro` e `Paginacao`.
+- **Histórico de status não implementado.** A API guarda só o status atual da carga. Para ter histórico, seria preciso uma tabela e um endpoint novos.
+
 ## Integrantes
 
 - Amanda
